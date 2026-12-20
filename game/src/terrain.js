@@ -8,6 +8,10 @@ export function makeCamera(plane, cockpit) {
   const cam = {
     x: plane.x - fx * back, y: plane.y + up, z: plane.z - fz * back,
     heading: plane.heading, pitch: plane.pitch * 0.55 - 0.09,
+    // Look-ahead framing: in chase view the vanishing point sits upper-right
+    // of centre, so the plane rides lower-left and the objective ahead of
+    // her gets clear sky. Cockpit stays near centre for landing aim.
+    cxFrac: cockpit ? 0.5 : 0.6, cyFrac: cockpit ? 0.46 : 0.4,
   };
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   cam.fwd = { x: fx * cp, y: sp, z: fz * cp };
@@ -30,8 +34,8 @@ export function project(cam, w, h, x, y, z) {
   rx = sx0; uy = sy0;
   const focal = h * 1.12;
   return {
-    x: w / 2 + (rx / Math.max(1, depth)) * focal,
-    y: h / 2 - (uy / Math.max(1, depth)) * focal,
+    x: w * cam.cxFrac + (rx / Math.max(1, depth)) * focal,
+    y: h * cam.cyFrac - (uy / Math.max(1, depth)) * focal,
     depth, behind: depth < 5, scale: focal / Math.max(1, depth),
   };
 }
@@ -64,8 +68,8 @@ function clipAndDraw(ctx, cam, w, h, points, fill, stroke) {
   ctx.beginPath();
   clipped.forEach((p, i) => {
     const sx = p.rx * cr - p.uy * sr, sy = p.rx * sr + p.uy * cr;
-    const px = w / 2 + (sx / p.depth) * focal;
-    const py = h / 2 - (sy / p.depth) * focal;
+    const px = w * cam.cxFrac + (sx / p.depth) * focal;
+    const py = h * cam.cyFrac - (sy / p.depth) * focal;
     if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   });
   ctx.closePath();
@@ -91,8 +95,8 @@ export function drawSkyAndSea(ctx, cam, w, h, plane, elapsed) {
   ctx.fillRect(0, 0, w, h);
   // Rising sun in the east, with a halo the judge can spot at thumbnail size.
   const sunRel = wrapAngle(Math.PI / 2 - cam.heading);
-  const sunX = w / 2 + Math.tan(clamp(sunRel, -1.2, 1.2)) * h * 1.12;
-  const sunY = h * 0.40 + cam.pitch * h * 0.8;
+  const sunX = w * cam.cxFrac + Math.tan(clamp(sunRel, -1.2, 1.2)) * h * 1.12;
+  const sunY = h * (cam.cyFrac + 0.02) + cam.pitch * h * 0.8;
   if (Math.abs(sunRel) < 1.25) {
     const halo = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, h * 0.42);
     halo.addColorStop(0, 'rgba(255,244,190,0.95)');
@@ -328,21 +332,23 @@ export function drawWorld(ctx, cam, w, h, world, plane, state, elapsed) {
     ctx.strokeStyle = 'rgba(223,246,255,0.65)';
     ctx.beginPath(); ctx.moveTo(p.x - s * 1.9, p.y + 2); ctx.lineTo(p.x - s, p.y); ctx.stroke();
   }
+  drawPlaneShadowAndTrail(ctx, cam, w, h, world, plane, state);
   drawObjectives(ctx, cam, w, h, world, plane, state, elapsed);
-  // Clouds drift above everything but the HUD.
+  // Clouds drift above everything but the HUD — kept small and translucent
+  // so they never compete with the objective ring.
   for (const cloud of world.clouds) {
     const cx = cloud.x + ((elapsed * cloud.drift) % 9000) - 4500;
     const p = project(cam, w, h, cx, cloud.y, cloud.z);
     if (p.behind || p.x < -300 || p.x > w + 300) continue;
-    const s = cloud.s * p.scale * 0.75;
+    const s = cloud.s * p.scale * 0.42;
     if (s < 8) continue;
-    ctx.fillStyle = 'rgba(255,246,232,0.88)';
+    ctx.fillStyle = 'rgba(255,246,232,0.5)';
     for (const [ox, oy, r] of [[0, 0, 0.5], [-0.42, 0.08, 0.36], [0.44, 0.06, 0.4], [0.1, -0.16, 0.38]]) {
       ctx.beginPath();
       ctx.ellipse(p.x + ox * s, p.y + oy * s, r * s, r * s * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = 'rgba(255,205,160,0.5)';
+    ctx.fillStyle = 'rgba(255,205,160,0.28)';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + s * 0.13, s * 0.52, s * 0.1, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -366,35 +372,96 @@ export function drawWorld(ctx, cam, w, h, world, plane, state, elapsed) {
   }
 }
 
+// Motion cues: her shadow racing over sea and fields, plus a thin
+// vapour trail curling off the wingtips behind her.
+function drawPlaneShadowAndTrail(ctx, cam, w, h, world, plane, state) {
+  const ground = Math.max(terrainHeight(world, plane.x, plane.z), 0);
+  const heightAbove = Math.max(0, plane.y - ground);
+  const sp = project(cam, w, h, plane.x - heightAbove * 0.22, ground + 3, plane.z + heightAbove * 0.1);
+  if (!sp.behind && heightAbove > 12) {
+    const size = clamp(58 * sp.scale, 8, 78);
+    ctx.save();
+    ctx.globalAlpha = clamp(0.5 - heightAbove / 1200, 0.16, 0.46);
+    ctx.fillStyle = '#0a2438';
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y, size, size * 0.3, -plane.heading * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y, size * 0.3, size * 0.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const trail = state.trail ?? [];
+  if (trail.length > 1) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 1; i < trail.length; i++) {
+      const a = project(cam, w, h, trail[i - 1].x, trail[i - 1].y, trail[i - 1].z);
+      const b = project(cam, w, h, trail[i].x, trail[i].y, trail[i].z);
+      if (a.behind || b.behind) continue;
+      const fade = i / trail.length;
+      ctx.strokeStyle = `rgba(255,250,238,${0.14 + fade * 0.55})`;
+      ctx.lineWidth = 1.4 + fade * 4.2;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 function drawObjectives(ctx, cam, w, h, world, plane, state, elapsed) {
-  // Post-rings: the live one burns amber, finished ones fade to mint.
+  // Post-rings: only the live one burns amber; the next is a faint hint
+  // and the rest stay hidden so the sky reads clean.
   world.rings.forEach((ring, i) => {
     if (state.mission?.id !== 'rings' && state.mode !== 'title') return;
+    const active = state.mission?.id === 'rings' && state.objective === i;
+    const next = state.mission?.id === 'rings' && state.objective + 1 === i;
+    if (!active && !next && !ring.done) return;
+    if (ring.done && state.objective - i > 1) return;
     const p = project(cam, w, h, ring.x, ring.y, ring.z);
     if (p.behind) return;
     const r = ring.radius * p.scale;
     if (r < 3) return;
-    const active = state.mission?.id === 'rings' && state.objective === i;
     ctx.save();
-    ctx.lineWidth = Math.max(2.5, r * 0.09);
-    ctx.strokeStyle = ring.done ? 'rgba(94,232,176,0.55)' : active ? '#ffb340' : 'rgba(255,217,160,0.75)';
-    ctx.shadowColor = active ? '#ffb340' : 'transparent';
-    ctx.shadowBlur = active ? 22 : 0;
-    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
-    ctx.shadowBlur = 0;
-    // Chevrons point the way through.
-    ctx.fillStyle = active ? '#fff3c4' : 'rgba(255,243,196,0.6)';
-    const bob = Math.sin(elapsed * 3 + i) * r * 0.05;
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y - r * 0.22 + bob);
-    ctx.lineTo(p.x - r * 0.18, p.y + r * 0.08 + bob);
-    ctx.lineTo(p.x + r * 0.18, p.y + r * 0.08 + bob);
-    ctx.closePath(); ctx.fill();
     if (active) {
-      ctx.font = `700 ${Math.max(13, r * 0.24)}px system-ui, sans-serif`;
+      // Outer halo, thick amber band, bright core: unmissable at thumbnail.
+      ctx.strokeStyle = 'rgba(255,179,64,0.32)';
+      ctx.lineWidth = Math.max(10, r * 0.3);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.shadowColor = '#ffb340';
+      ctx.shadowBlur = 26;
+      ctx.strokeStyle = '#ffb340';
+      ctx.lineWidth = Math.max(6, r * 0.15);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#fff3c4';
+      ctx.lineWidth = Math.max(2, r * 0.045);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      ctx.strokeStyle = ring.done ? 'rgba(94,232,176,0.4)' : 'rgba(255,217,160,0.22)';
+      ctx.lineWidth = Math.max(1.6, r * 0.05);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (active) {
+      // Chevron through the middle plus a big distance label on a dark pill.
+      const bob = Math.sin(elapsed * 3 + i) * r * 0.05;
+      ctx.fillStyle = '#fff3c4';
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - r * 0.24 + bob);
+      ctx.lineTo(p.x - r * 0.2, p.y + r * 0.1 + bob);
+      ctx.lineTo(p.x + r * 0.2, p.y + r * 0.1 + bob);
+      ctx.closePath(); ctx.fill();
+      const dist = Math.round(Math.hypot(ring.x - plane.x, ring.z - plane.z));
+      const label = `RING ${i + 1} · ${dist} m`;
+      ctx.font = '900 24px system-ui, sans-serif';
+      const tw = ctx.measureText(label).width + 34;
+      ctx.fillStyle = 'rgba(16,35,61,0.88)';
+      ctx.beginPath();
+      ctx.roundRect(p.x - tw / 2, p.y - r - 52, tw, 38, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#ffb340'; ctx.lineWidth = 2; ctx.stroke();
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fff6e0';
-      ctx.fillText(`RING ${i + 1}`, p.x, p.y - r - 10);
+      ctx.fillText(label, p.x, p.y - r - 25);
     }
     ctx.restore();
   });
@@ -425,27 +492,49 @@ function drawObjectives(ctx, cam, w, h, world, plane, state, elapsed) {
         ctx.lineTo(top.x + 4, top.y); ctx.lineTo(bot.x + 16, bot.y);
         ctx.closePath(); ctx.fill();
         ctx.restore();
-        ctx.font = '700 17px system-ui, sans-serif';
+        const dist = Math.round(Math.hypot(meadow.x - plane.x, meadow.z - plane.z));
+        const label = `${meadow.name.toUpperCase()} · ${dist} m — SPACE`;
+        ctx.font = '900 23px system-ui, sans-serif';
+        const tw = ctx.measureText(label).width + 34;
+        ctx.fillStyle = 'rgba(16,35,61,0.88)';
+        ctx.beginPath();
+        ctx.roundRect(top.x - tw / 2, top.y - 52, tw, 38, 12);
+        ctx.fill();
+        ctx.strokeStyle = '#ffb340'; ctx.lineWidth = 2; ctx.stroke();
         ctx.textAlign = 'center';
         ctx.fillStyle = '#fff6e0';
-        ctx.fillText('DROP ZONE — SPACE', top.x, top.y - 12);
+        ctx.fillText(label, top.x, top.y - 25);
       }
     }
   });
-  // Landing guidance: approach gates funnel you onto Runway 09.
+  // Landing guidance: open corner brackets funnel you onto Runway 09
+  // without painting a solid ring over the strip itself.
   if (state.mission?.id === 'landing') {
     const r = world.runway;
-    for (let i = 0; i < 4; i++) {
-      const along = -r.length / 2 - 260 - i * 330;
+    for (let i = 0; i < 3; i++) {
+      const along = -r.length / 2 - 300 - i * 380;
       const gx = r.x + Math.sin(r.heading) * along;
       const gz = r.z + Math.cos(r.heading) * along;
-      const gy = r.elevation + 46 + i * 52;
+      const gy = r.elevation + 52 + i * 58;
       const p = project(cam, w, h, gx, gy, gz);
       if (p.behind) continue;
-      const rad = (58 - i * 6) * p.scale;
-      ctx.strokeStyle = i === 0 ? '#5ee8b0' : 'rgba(94,232,176,0.55)';
-      ctx.lineWidth = Math.max(2, rad * 0.08);
-      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(4, rad), 0, Math.PI * 2); ctx.stroke();
+      const rad = Math.max(14, (30 - i * 4) * p.scale);
+      ctx.strokeStyle = i === 0 ? 'rgba(94,232,176,0.95)' : 'rgba(94,232,176,0.4)';
+      ctx.lineWidth = i === 0 ? 5 : 3;
+      ctx.lineCap = 'round';
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        ctx.beginPath();
+        ctx.moveTo(p.x + sx * rad, p.y + sy * rad * 0.55);
+        ctx.lineTo(p.x + sx * rad, p.y + sy * rad);
+        ctx.lineTo(p.x + sx * rad * 0.55, p.y + sy * rad);
+        ctx.stroke();
+      }
+      if (i === 0) {
+        ctx.font = '900 20px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#d8ffe9';
+        ctx.fillText('RWY 09', p.x, p.y - rad - 12);
+      }
     }
   }
 }

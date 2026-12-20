@@ -41,7 +41,10 @@ export function drawTitleScreen(ctx, w, h, state) {
   const buttons = [];
   // Title block, top-left, over the live dawn scene.
   ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(16,35,61,0.55)';
+  const headerGrad = ctx.createLinearGradient(0, 0, 0, 150);
+  headerGrad.addColorStop(0, 'rgba(16,35,61,0.62)');
+  headerGrad.addColorStop(1, 'rgba(16,35,61,0)');
+  ctx.fillStyle = headerGrad;
   ctx.fillRect(0, 0, w, 150);
   ctx.fillStyle = PALETTE.amber;
   ctx.font = '900 64px Georgia, serif';
@@ -57,20 +60,21 @@ export function drawTitleScreen(ctx, w, h, state) {
   ctx.fillStyle = '#cfe8ff';
   ctx.fillText(state.unlocked > 1 ? `Sorties flown: ${state.sorties}` : 'Three sorties. One little aeroplane. Dawn waits for no one.', w - 36, 88);
 
-  // Mission cards along the bottom.
-  const cardW = Math.min(372, (w - 96) / 3), cardH = 196;
-  const y = h - cardH - 92;
+  // Mission cards along the bottom, translucent so the archipelago and
+  // the plane in the middle of the frame stay visible through them.
+  const cardW = Math.min(372, (w - 96) / 3), cardH = 186;
+  const y = h - cardH - 86;
   MISSIONS.forEach((mission, i) => {
     const x = 36 + i * (cardW + 16);
     const locked = i >= state.unlocked;
-    card(ctx, x, y, cardW, cardH, locked ? 'rgba(30,42,60,0.9)' : 'rgba(16,35,61,0.94)',
+    card(ctx, x, y, cardW, cardH, locked ? 'rgba(30,42,60,0.78)' : 'rgba(16,35,61,0.8)',
       locked ? '#54677e' : PALETTE.amber);
     ctx.textAlign = 'left';
     ctx.fillStyle = locked ? '#8fa6bd' : PALETTE.amber;
-    ctx.font = '900 21px system-ui, sans-serif';
+    ctx.font = '900 22px system-ui, sans-serif';
     ctx.fillText(mission.name, x + 18, y + 36);
     ctx.fillStyle = locked ? '#a9bccd' : '#eaf6ff';
-    ctx.font = '500 15px system-ui, sans-serif';
+    ctx.font = '500 16px system-ui, sans-serif';
     wrapText(ctx, locked ? 'Finish the previous sortie to unlock this route.' : mission.brief,
       x + 18, y + 66, cardW - 36, 20);
     ctx.fillStyle = '#9fc4e2';
@@ -89,7 +93,7 @@ export function drawTitleScreen(ctx, w, h, state) {
 
   // Hangar upgrades row.
   const hy = h - 78;
-  card(ctx, 36, hy, w - 72, 62, 'rgba(16,35,61,0.92)');
+  card(ctx, 36, hy, w - 72, 62, 'rgba(16,35,61,0.8)');
   ctx.textAlign = 'left';
   ctx.fillStyle = PALETTE.amber;
   ctx.font = '900 16px system-ui, sans-serif';
@@ -110,12 +114,13 @@ export function drawTitleScreen(ctx, w, h, state) {
     if (level < up.max) buttons.push({ id: `upgrade-${up.id}`, x, y: hy + 8, w: bw, h: 46, label: up.name });
   });
 
-  card(ctx, w / 2 - 512, y - 40, 1024, 32, 'rgba(16,35,61,0.88)');
+  // Controls on two roomy lines, readable at thumbnail scale.
+  card(ctx, w / 2 - 430, y - 74, 860, 62, 'rgba(16,35,61,0.78)');
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(255,246,224,0.98)';
-  ctx.font = '700 14.5px system-ui, sans-serif';
-  ctx.fillText('W/S pitch · A/D bank · SHIFT/CTRL or E/Q throttle · mouse drag steers · SPACE drop cargo · C camera · P pause · M mute',
-    w / 2, y - 19);
+  ctx.font = '800 19px system-ui, sans-serif';
+  ctx.fillText('W/S pitch · A/D bank · SHIFT/CTRL throttle · mouse drag steers', w / 2, y - 46);
+  ctx.fillText('SPACE drop cargo · C camera · P pause · M mute · R restart', w / 2, y - 20);
   return buttons;
 }
 
@@ -148,7 +153,7 @@ export function drawPauseScreen(ctx, w, h) {
 export function drawDebriefScreen(ctx, w, h, state) {
   const buttons = [];
   const won = state.result?.won;
-  ctx.fillStyle = won ? 'rgba(10,40,30,0.45)' : 'rgba(40,14,12,0.55)';
+  ctx.fillStyle = won ? 'rgba(10,40,30,0.22)' : 'rgba(40,14,12,0.34)';
   ctx.fillRect(0, 0, w, h);
   const cw = 640, ch = 430, x = (w - cw) / 2, y = (h - ch) / 2 - 10;
   card(ctx, x, y, cw, ch, 'rgba(16,35,61,0.96)', won ? PALETTE.mint : PALETTE.danger);
@@ -193,9 +198,10 @@ export function drawToast(ctx, w, h, toast, elapsed) {
   ctx.globalAlpha = fade;
   ctx.font = '900 26px system-ui, sans-serif';
   const tw = ctx.measureText(toast.text).width + 56;
-  card(ctx, (w - tw) / 2, h * 0.735, tw, 52, 'rgba(16,35,61,0.92)', PALETTE.amber);
+  const tx = Math.min(w - tw - 18, w * 0.58 - tw / 2);
+  card(ctx, tx, h * 0.755, tw, 52, 'rgba(16,35,61,0.9)', PALETTE.amber);
   ctx.fillStyle = '#fff6e0';
   ctx.textAlign = 'center';
-  ctx.fillText(toast.text, w / 2, h * 0.735 + 36);
+  ctx.fillText(toast.text, tx + tw / 2, h * 0.755 + 36);
   ctx.restore();
 }

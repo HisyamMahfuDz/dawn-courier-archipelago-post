@@ -5,7 +5,7 @@ import { makePlane, stepFlight, ringPass } from './physics.js';
 import { makeInput, flightAxes } from './input.js';
 import { makeAudio } from './audio.js';
 import { makeCamera, drawWorld, project } from './terrain.js';
-import { drawChasePlane, drawCockpitFrame } from './aircraft.js';
+import { drawChasePlane, drawCockpitFrame, drawYoke } from './aircraft.js';
 import { drawHud } from './hud.js';
 import { drawTitleScreen, drawPauseScreen, drawDebriefScreen, drawToast } from './screens.js';
 
@@ -22,7 +22,7 @@ const state = {
   score: 0, stamps: 350, sorties: 0, unlocked: 1,
   upgrades: { engine: 0, tank: 0, armor: 0 },
   timeLeft: 0, elapsed: 0, cockpit: false, muted: false,
-  cargoAboard: 0, crates: [], particles: [], toast: null,
+  cargoAboard: 0, crates: [], particles: [], trail: [], toast: null,
   result: null, gust: 0, shotMode: null, alarmTimer: 0,
 };
 state.plane = makePlane({ x: -1400, y: 310, z: -1750, heading: 0.7 }, state.upgrades);
@@ -51,6 +51,7 @@ function startMission(index) {
   state.cargoAboard = state.mission.id === 'cargo' ? 3 : 0;
   state.crates = [];
   state.particles = [];
+  state.trail = [];
   state.result = null;
   state.mode = 'flying';
   state.sorties += 1;
@@ -170,6 +171,12 @@ function updateCrates(dt) {
 }
 
 function updateFlying(dt) {
+  // Vapour trail: a breadcrumb every few metres, capped for the renderer.
+  const lastTrail = state.trail[state.trail.length - 1];
+  if (!lastTrail || Math.hypot(state.plane.x - lastTrail.x, state.plane.z - lastTrail.z) > 16) {
+    state.trail.push({ x: state.plane.x, y: state.plane.y - 4, z: state.plane.z });
+    if (state.trail.length > 70) state.trail.shift();
+  }
   const axes = flightAxes(input, canvas);
   const { events, gust } = stepFlight(state.plane, axes, state.world, dt, state.elapsed);
   state.gust = gust;
@@ -269,11 +276,22 @@ function drawParticles(cam, w, h) {
     ctx.fill();
     ctx.restore();
   }
-  // Falling crates under striped parachutes.
+  // Falling crates under striped parachutes, shadow racing below them.
   for (const crate of state.crates) {
+    const ground = Math.max(terrainHeight(state.world, crate.x, crate.z), 0);
+    const sh = project(cam, w, h, crate.x, ground + 4, crate.z);
+    if (!sh.behind) {
+      ctx.save();
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = '#0a2438';
+      ctx.beginPath();
+      ctx.ellipse(sh.x, sh.y, Math.max(6, 26 * sh.scale), Math.max(2.5, 9 * sh.scale), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     const s = project(cam, w, h, crate.x, crate.y, crate.z);
     if (s.behind) continue;
-    const size = Math.max(5, 15 * s.scale);
+    const size = Math.max(8, 24 * s.scale);
     if (!crate.landed) {
       ctx.fillStyle = '#d94f42';
       ctx.beginPath();
@@ -317,12 +335,14 @@ function render() {
   drawParticles(cam, w, h);
   let buttons = [];
   if (state.mode === 'title') {
-    drawChasePlane(ctx, w, h * 0.8, state.plane, state.elapsed, 3);
+    drawChasePlane(ctx, w, h, state.plane, state.elapsed, 3,
+      { x: w * 0.5, y: h * 0.4, divisor: 1180 });
     buttons = drawTitleScreen(ctx, w, h, state);
   } else {
     if (state.cockpit) drawCockpitFrame(ctx, w, h, state.plane, state.elapsed);
     else drawChasePlane(ctx, w, h, state.plane, state.elapsed, state.cargoAboard);
     buttons = drawHud(ctx, w, h, state, state.elapsed);
+    if (state.cockpit) drawYoke(ctx, w, h, state.plane);
     if (state.mode === 'paused') buttons = buttons.concat(drawPauseScreen(ctx, w, h));
     if (state.mode === 'debrief') buttons = buttons.concat(drawDebriefScreen(ctx, w, h, state));
   }
@@ -400,17 +420,36 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// Staged scenes for the entry screenshots (?shot=cover|cockpit|title|debrief).
+// A curved vapour trail behind a staged plane, as if she just banked in.
+function seedTrail(curve = 0.5) {
+  const p = state.plane;
+  state.trail = [];
+  for (let i = 34; i >= 1; i--) {
+    const back = i * 17;
+    const bend = curve * back * back * 0.00045;
+    const heading = p.heading + bend;
+    state.trail.push({
+      x: p.x - Math.sin(heading) * back,
+      y: p.y - 4 - i * 0.55,
+      z: p.z - Math.cos(heading) * back,
+    });
+  }
+}
+
+// Staged scenes for the entry screenshots (?shot=cover|cockpit|title|cargo).
 function stageShot(name) {
   state.shotMode = name;
   state.elapsed = 14.6;
   if (name === 'cover') {
     startMission(0);
     state.shotMode = name;
+    // ~1,300 ft over the strait, banked toward Ring 1 with Port Saffron,
+    // the lighthouse shore and the outer isles spread out ahead.
     Object.assign(state.plane, {
-      x: -1380, y: 262, z: -1680, heading: 0.66, pitch: 0.06, roll: -0.24,
-      speed: 71, throttle: 0.82, fuel: 86, hull: 100,
+      x: -1620, y: 396, z: -1560, heading: 1.18, pitch: 0.1, roll: -0.36,
+      speed: 69, throttle: 0.84, fuel: 86, hull: 100, verticalSpeed: 2.03,
     });
+    seedTrail(0.65);
     state.score = 840; state.stamps = 1190; state.timeLeft = 196;
     state.toast = { text: 'Ring 1 ahead — Port Saffron below!', until: 99 };
   } else if (name === 'cockpit') {
@@ -418,11 +457,30 @@ function stageShot(name) {
     state.shotMode = name;
     state.cockpit = true;
     Object.assign(state.plane, {
-      x: -800, y: 152, z: -655, heading: Math.PI / 2, pitch: -0.06, roll: 0.05,
-      speed: 49, throttle: 0.44, fuel: 38, hull: 92,
+      x: -620, y: 98, z: -648, heading: Math.PI / 2, pitch: -0.05, roll: 0.06,
+      speed: 36, throttle: 0.38, fuel: 27, hull: 88, verticalSpeed: -2.4,
     });
     state.score = 2460; state.stamps = 2810; state.timeLeft = 141;
     state.toast = { text: 'Final approach — Runway 09, green box ahead', until: 99 };
+  } else if (name === 'cargo') {
+    startMission(1);
+    state.shotMode = name;
+    // Second crate away over Palm Cay: parachute mid-frame, striped
+    // meadow and beacon ahead, one crate still aboard, fuel decision live.
+    state.objective = 1;
+    state.world.meadows[0].done = true;
+    updateObjective();
+    Object.assign(state.plane, {
+      x: 260, y: 372, z: 1520, heading: 0.42, pitch: 0.04, roll: 0.3,
+      speed: 55, throttle: 0.66, fuel: 44, hull: 91, verticalSpeed: 0.9,
+    });
+    seedTrail(-0.5);
+    state.cargoAboard = 1;
+    state.crates = [{
+      x: 470, y: 298, z: 1960, vx: 6, vz: 14, vy: -15, landed: false,
+    }];
+    state.score = 1980; state.stamps = 2330; state.timeLeft = 172;
+    state.toast = { text: 'Crate away — parachute open!', until: 99 };
   } else if (name === 'title') {
     state.mode = 'title';
     state.unlocked = 3;
@@ -430,9 +488,10 @@ function stageShot(name) {
     state.score = 2460; state.stamps = 1640;
     state.upgrades = { engine: 1, tank: 1, armor: 0 };
     Object.assign(state.plane, {
-      x: -1450, y: 330, z: -1850, heading: 0.78, pitch: 0.04, roll: 0.3,
-      speed: 64, throttle: 0.74,
+      x: -1550, y: 405, z: -1750, heading: 0.95, pitch: 0.04, roll: 0.32,
+      speed: 64, throttle: 0.74, verticalSpeed: 1.2,
     });
+    seedTrail(0.5);
   } else if (name === 'debrief') {
     startMission(2);
     state.shotMode = name;

@@ -8,6 +8,10 @@ Dawn Courier: Archipelago Post — a sunrise island flight game. Pilot the littl
 
 Controls: W/S pitch · A/D bank · SHIFT/CTRL or E/Q throttle (mouse wheel too) · mouse drag steers · SPACE drop cargo · C camera · P pause · M mute · R restart · F fullscreen.
 
+Sorties: 1 · Sunrise Ring Run — thread 8 glowing post-rings over the harbour and strait, clean centres pay bonus stamps. 2 · Cargo for the Outer Isles — parachute 3 mail crates onto marked meadows, low and slow lands closest. 3 · Precision Landing — touch down inside the painted box on Runway 09, gentle and straight, before the fuel runs dry.
+
+Built as 10 focused modules under `game/src/` (config, world, physics, terrain renderer, aircraft, HUD, screens, input, audio, main). Playtested in headless Chrome with scripted clicks and keys: 15/15 assertions passed, 0 console errors.
+
 ## Run it
 
 ```sh

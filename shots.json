@@ -1,6 +1,1 @@
-[
-  { "name": "1-cover-ring-run.jpg", "query": "?shot=cover" },
-  { "name": "2-cockpit-landing.jpg", "query": "?shot=cockpit" },
-  { "name": "3-title-missions-hangar.jpg", "query": "?shot=title" },
-  { "name": "4-debrief-delivered.jpg", "query": "?shot=debrief" }
-]
+[{"name":"1-cover-ring-run.jpg","query":"?shot=cover"},{"name":"2-cockpit-landing.jpg","query":"?shot=cockpit"},{"name":"3-title-missions-hangar.jpg","query":"?shot=title"},{"name":"4-cargo-drop.jpg","query":"?shot=cargo"}]

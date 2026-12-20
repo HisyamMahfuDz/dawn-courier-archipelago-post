@@ -20,13 +20,13 @@ export const MISSIONS = [
     id: 'rings', name: '1 · Sunrise Ring Run', short: 'RING RUN',
     brief: 'Thread 8 glowing post-rings over the harbour, the lighthouse and the strait. Clean centres pay bonus stamps.',
     goal: 8, timeLimit: 240, reward: 900,
-    start: { x: -1500, y: 260, z: -1900, heading: 0.62 },
+    start: { x: -1650, y: 400, z: -1750, heading: 0.95 },
   },
   {
     id: 'cargo', name: '2 · Cargo for the Outer Isles', short: 'CARGO DROP',
     brief: 'Carry 3 mail crates to the marked drop meadows. Press SPACE over a meadow — low and slow lands closest.',
     goal: 3, timeLimit: 300, reward: 1200,
-    start: { x: -1700, y: 300, z: -1500, heading: 0.9 },
+    start: { x: -1700, y: 380, z: -1500, heading: 0.9 },
   },
   {
     id: 'landing', name: '3 · Precision Landing', short: 'LANDING',
